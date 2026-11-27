@@ -35,14 +35,18 @@ from ls import (
 
 INSTANCES_A = [f"setA/setA-{i:02d}" for i in range(1, 21)]
 INSTANCES_B = [f"setB/setB-{i:02d}" for i in range(1, 13)]
-INSTANCES_C = [f"setC/setC-{i:02d}" for i in range(1, 13)]
-INSTANCES_X = [f"setX/setX-{i:02d}" for i in range(1, 13)]
+INSTANCES_C = [
+    f"setC/setC-{i:02d}" for i in range(1, 12)
+]  # C-12 consumes all the 16 GB of RAM crashing my machine
+INSTANCES_X = [f"setX/setX-{i:02d}" for i in range(1, 5)]
+
 # INSTANCES = INSTANCES_A + INSTANCES_B  # + INSTANCES_C + INSTANCES_X
-INSTANCES = INSTANCES_C
+INSTANCES = INSTANCES_A
+
 OUT = Path(__file__).resolve().parents[1] / "out" / "ls_closure"
 # closure edges on one route. 2 is s-w-t, so at most one waypoint.
 # also never exceeds the instance's max_segments.
-MAX_PATH_LENGTH = 2
+MAX_PATH_LENGTH = 4
 
 
 def closure_via(flow, base: np.ndarray, s: int, dest: int, hops: int) -> tuple:
@@ -145,7 +149,14 @@ def search(
     t0 = time.perf_counter()
     # slots are independent, so build them in parallel processes
     with ProcessPoolExecutor() as pool:
-        flows = list(pool.map(unit_flows, [n] * slots, [links] * slots, [down[t] for t in range(slots)]))
+        flows = list(
+            pool.map(
+                unit_flows,
+                [n] * slots,
+                [links] * slots,
+                [down[t] for t in range(slots)],
+            )
+        )
     setup = time.perf_counter() - t0
     vol = np.array([demand["v"] for demand in demands], float)
     src = [demand["s"] for demand in demands]

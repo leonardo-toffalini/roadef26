@@ -12,7 +12,14 @@ from scipy.sparse.csgraph import dijkstra
 # A move is kept when it lowers (max utilization, sum of utilization^16)
 # lexicographically. The second term pushes down the next-highest arcs once
 # the max is stuck, which is what the lexmin objective asks for.
-INSTANCES = [f"setB/setB-{i:02d}" for i in range(1, 13)]
+INSTANCES_A = [f"setA/setA-{i:02d}" for i in range(1, 21)]
+INSTANCES_B = [f"setB/setB-{i:02d}" for i in range(1, 13)]
+INSTANCES_C = [f"setC/setC-{i:02d}" for i in range(1, 13)]
+INSTANCES_X = [f"setX/setX-{i:02d}" for i in range(1, 13)]
+
+# INSTANCES = INSTANCES_A + INSTANCES_B  # + INSTANCES_C + INSTANCES_X
+INSTANCES = INSTANCES_C
+
 DATA = Path(__file__).resolve().parents[1] / "data"
 OUT = Path(__file__).resolve().parents[1] / "out" / "ls"
 # seconds per instance
@@ -75,7 +82,9 @@ def unit_flows(n: int, links: list[dict], down: set[int]):
         at, power = eye, eye
         while (power := power @ step).nnz:
             at = at + power
-        flow = (at @ sp.csr_matrix((w, (fr[e], np.arange(e.size))), (n, e.size))).tocoo()
+        flow = (
+            at @ sp.csr_matrix((w, (fr[e], np.arange(e.size))), (n, e.size))
+        ).tocoo()
         edge = e[flow.col]
         keys.append(flow.row * n + v)
         cols.append(edge)
@@ -115,7 +124,14 @@ def search(n, links, demands, scenario, time_limit=TIME_LIMIT, log=True):
     t0 = time.perf_counter()
     # slots are independent, so build them in parallel processes
     with ProcessPoolExecutor() as pool:
-        flows = list(pool.map(unit_flows, [n] * slots, [links] * slots, [down[t] for t in range(slots)]))
+        flows = list(
+            pool.map(
+                unit_flows,
+                [n] * slots,
+                [links] * slots,
+                [down[t] for t in range(slots)],
+            )
+        )
     if log:
         print(f"  unit flows {time.perf_counter() - t0:.1f}s", flush=True)
     vol = np.array([demand["v"] for demand in demands], float)

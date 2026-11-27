@@ -1,0 +1,578 @@
+{
+  "solvers": [
+    "LP",
+    "LP_coord",
+    "LS",
+    "LS_closure"
+  ],
+  "sets": {
+    "A": [
+      {
+        "name": "setA-01",
+        "cells": [
+          1.078528735632,
+          0.929383899821,
+          0.929383899821,
+          0.929383899821
+        ],
+        "best": 0.929383
+      },
+      {
+        "name": "setA-02",
+        "cells": [
+          1.264683139534,
+          1.137836337209,
+          0.903074709302,
+          0.903074709302
+        ],
+        "best": 0.903074
+      },
+      {
+        "name": "setA-03",
+        "cells": [
+          1.541190178571,
+          1.000001207729,
+          0.943543414634,
+          1.000001207729
+        ],
+        "best": 0.943543
+      },
+      {
+        "name": "setA-04",
+        "cells": [
+          null,
+          1.057418461538,
+          0.588050753768,
+          0.588050753768
+        ],
+        "best": 0.581237
+      },
+      {
+        "name": "setA-05",
+        "cells": [
+          null,
+          2.564334082018,
+          0.204985875195,
+          0.999986144021
+        ],
+        "best": 0.204985
+      },
+      {
+        "name": "setA-06",
+        "cells": [
+          null,
+          1.0000001,
+          0.10140846,
+          0.3802816
+        ],
+        "best": 0.098591
+      },
+      {
+        "name": "setA-07",
+        "cells": [
+          null,
+          0.907989440993,
+          0.907989440993,
+          0.907989440993
+        ],
+        "best": 0.907989
+      },
+      {
+        "name": "setA-08",
+        "cells": [
+          null,
+          1.0,
+          0.318903697429,
+          1.0
+        ],
+        "best": 0.318903
+      },
+      {
+        "name": "setA-09",
+        "cells": [
+          null,
+          1.0,
+          0.84965,
+          0.84965
+        ],
+        "best": 0.84965
+      },
+      {
+        "name": "setA-10",
+        "cells": [
+          null,
+          1.0000001,
+          0.07173916,
+          0.3695653
+        ],
+        "best": 0.071739
+      },
+      {
+        "name": "setA-11",
+        "cells": [
+          null,
+          null,
+          0.785788957055,
+          0.785788957055
+        ],
+        "best": 0.785788
+      },
+      {
+        "name": "setA-12",
+        "cells": [
+          null,
+          null,
+          0.879872592143,
+          0.879872592143
+        ],
+        "best": 0.879872
+      },
+      {
+        "name": "setA-13",
+        "cells": [
+          null,
+          null,
+          0.041452949999,
+          0.34401675
+        ],
+        "best": 0.041025
+      },
+      {
+        "name": "setA-14",
+        "cells": [
+          null,
+          null,
+          0.533147771569,
+          0.735580252042
+        ],
+        "best": 0.517621
+      },
+      {
+        "name": "setA-15",
+        "cells": [
+          null,
+          null,
+          0.898695808383,
+          0.898695808383
+        ],
+        "best": 0.898695
+      },
+      {
+        "name": "setA-16",
+        "cells": [
+          null,
+          null,
+          0.1270491,
+          0.35245896
+        ],
+        "best": 0.044262
+      },
+      {
+        "name": "setA-17",
+        "cells": [
+          null,
+          null,
+          0.424192341433,
+          1.000075148711
+        ],
+        "best": 0.424192
+      },
+      {
+        "name": "setA-18",
+        "cells": [
+          null,
+          null,
+          0.999998765432,
+          0.999998765432
+        ],
+        "best": 0.999998
+      },
+      {
+        "name": "setA-19",
+        "cells": [
+          null,
+          null,
+          0.04730677,
+          0.372833699999
+        ],
+        "best": 0.046838
+      },
+      {
+        "name": "setA-20",
+        "cells": [
+          null,
+          null,
+          0.991312385321,
+          0.991312385321
+        ],
+        "best": 0.991312
+      }
+    ],
+    "B": [
+      {
+        "name": "setB-01",
+        "cells": [
+          null,
+          null,
+          0.533074,
+          0.533074
+        ],
+        "best": null
+      },
+      {
+        "name": "setB-02",
+        "cells": [
+          null,
+          null,
+          1.000000428571,
+          1.000000428571
+        ],
+        "best": null
+      },
+      {
+        "name": "setB-03",
+        "cells": [
+          null,
+          null,
+          1.0,
+          1.0
+        ],
+        "best": null
+      },
+      {
+        "name": "setB-04",
+        "cells": [
+          null,
+          null,
+          0.6706,
+          0.6706
+        ],
+        "best": null
+      },
+      {
+        "name": "setB-05",
+        "cells": [
+          null,
+          null,
+          0.488837364705,
+          null
+        ],
+        "best": null
+      },
+      {
+        "name": "setB-06",
+        "cells": [
+          null,
+          null,
+          1.000000482758,
+          null
+        ],
+        "best": null
+      },
+      {
+        "name": "setB-07",
+        "cells": [
+          null,
+          null,
+          0.664909,
+          null
+        ],
+        "best": null
+      },
+      {
+        "name": "setB-08",
+        "cells": [
+          null,
+          null,
+          1.000001,
+          null
+        ],
+        "best": null
+      },
+      {
+        "name": "setB-09",
+        "cells": [
+          null,
+          null,
+          1.000001,
+          null
+        ],
+        "best": null
+      },
+      {
+        "name": "setB-10",
+        "cells": [
+          null,
+          null,
+          0.992426277777,
+          null
+        ],
+        "best": null
+      },
+      {
+        "name": "setB-11",
+        "cells": [
+          null,
+          null,
+          0.363609161849,
+          null
+        ],
+        "best": null
+      },
+      {
+        "name": "setB-12",
+        "cells": [
+          null,
+          null,
+          0.629742410891,
+          null
+        ],
+        "best": null
+      }
+    ],
+    "C": [
+      {
+        "name": "setC-01",
+        "cells": [
+          null,
+          null,
+          1.107322685185,
+          null
+        ],
+        "best": null
+      },
+      {
+        "name": "setC-02",
+        "cells": [
+          null,
+          null,
+          0.9,
+          null
+        ],
+        "best": null
+      },
+      {
+        "name": "setC-03",
+        "cells": [
+          null,
+          null,
+          1.130137962962,
+          null
+        ],
+        "best": null
+      },
+      {
+        "name": "setC-04",
+        "cells": [
+          null,
+          null,
+          1.116891666666,
+          null
+        ],
+        "best": null
+      },
+      {
+        "name": "setC-05",
+        "cells": [
+          null,
+          null,
+          0.594475,
+          null
+        ],
+        "best": null
+      },
+      {
+        "name": "setC-06",
+        "cells": [
+          null,
+          null,
+          0.9,
+          null
+        ],
+        "best": null
+      },
+      {
+        "name": "setC-07",
+        "cells": [
+          null,
+          null,
+          null,
+          null
+        ],
+        "best": null
+      },
+      {
+        "name": "setC-08",
+        "cells": [
+          null,
+          null,
+          null,
+          null
+        ],
+        "best": null
+      },
+      {
+        "name": "setC-09",
+        "cells": [
+          null,
+          null,
+          null,
+          null
+        ],
+        "best": null
+      },
+      {
+        "name": "setC-10",
+        "cells": [
+          null,
+          null,
+          null,
+          null
+        ],
+        "best": null
+      },
+      {
+        "name": "setC-11",
+        "cells": [
+          null,
+          null,
+          null,
+          null
+        ],
+        "best": null
+      },
+      {
+        "name": "setC-12",
+        "cells": [
+          null,
+          null,
+          null,
+          null
+        ],
+        "best": null
+      }
+    ],
+    "X": [
+      {
+        "name": "setX-01",
+        "cells": [
+          null,
+          null,
+          0.388178,
+          0.388178
+        ],
+        "best": 0.38817
+      },
+      {
+        "name": "setX-02",
+        "cells": [
+          null,
+          null,
+          0.507563,
+          0.507563
+        ],
+        "best": 0.507563
+      },
+      {
+        "name": "setX-03",
+        "cells": [
+          null,
+          null,
+          0.564094,
+          0.564094
+        ],
+        "best": 0.564094
+      },
+      {
+        "name": "setX-04",
+        "cells": [
+          null,
+          null,
+          0.155221999999,
+          0.217426
+        ],
+        "best": 0.155221
+      },
+      {
+        "name": "setX-05",
+        "cells": [
+          null,
+          null,
+          0.014147999999,
+          null
+        ],
+        "best": 0.014147
+      },
+      {
+        "name": "setX-06",
+        "cells": [
+          null,
+          null,
+          0.171777,
+          0.209254999999
+        ],
+        "best": 0.171777
+      },
+      {
+        "name": "setX-07",
+        "cells": [
+          null,
+          null,
+          0.116843,
+          0.2146675
+        ],
+        "best": 0.116843
+      },
+      {
+        "name": "setX-08",
+        "cells": [
+          null,
+          null,
+          0.478857999999,
+          0.478857999999
+        ],
+        "best": 0.478857
+      },
+      {
+        "name": "setX-09",
+        "cells": [
+          null,
+          null,
+          0.237832,
+          0.237832
+        ],
+        "best": 0.237832
+      },
+      {
+        "name": "setX-10",
+        "cells": [
+          null,
+          null,
+          0.711159,
+          0.711159
+        ],
+        "best": 0.711159
+      },
+      {
+        "name": "setX-11",
+        "cells": [
+          null,
+          null,
+          0.035015,
+          0.208841
+        ],
+        "best": 0.035015
+      },
+      {
+        "name": "setX-12",
+        "cells": [
+          null,
+          null,
+          0.736852,
+          0.864909
+        ],
+        "best": 0.736852
+      }
+    ]
+  }
+}
