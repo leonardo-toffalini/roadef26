@@ -59,7 +59,7 @@ from ls_closure import (  # noqa: F401  INSTANCES_* are for the toggle below
 )
 
 # INSTANCES = INSTANCES_A + INSTANCES_B  # + INSTANCES_C + INSTANCES_X
-INSTANCES = INSTANCES_A
+INSTANCES = INSTANCES_X
 
 OUT = Path(__file__).resolve().parents[1] / "out" / "ls_closure_optimized"
 # rows per block-diagonal matmul, and at most this many destinations in one
@@ -73,6 +73,10 @@ THREADS = min(4, os.cpu_count() or 1)
 ALL_ROWS = 0.75
 # hottest arcs cached per slot
 TOP = 64
+# first waypoints extended to two-waypoint routes once no single one helps
+PAIR_FIRST = 4
+# most demands rerouted at random when the search restarts from its best
+KICK = 5
 
 
 def _graph(n, fr, to, met, alive):
@@ -87,8 +91,10 @@ def _graph(n, fr, to, met, alive):
 def _on(a, b, met, alive):
     """Whether an arc of metric met, from a node at distance a to one at
     distance b from the destination, is alive and on a shortest path."""
-    # summed metrics miss equality by a few ulps on longer paths
-    tol = 1e-8 * np.maximum(1.0, a)
+    # summed metrics miss equality by a few ulps on longer paths. Keep it far below
+    # the smallest metric: 1e-8 reached 9 on setX-05 (metrics 1..2e8), so short
+    # arcs both ways passed as shortest-path arcs and ECMP looped forever.
+    tol = 1e-12 * np.maximum(1.0, a)
     with np.errstate(invalid="ignore"):
         return alive & np.isfinite(b) & (np.abs(a - met - b) <= tol)
 
@@ -365,6 +371,28 @@ def _cost(cols, vals, starts, lens, price):
     return cost
 
 
+def two_hop(flows, g, price, s: int, dest: int):
+    """Priced cost of s -> w and of w -> dest for every w, and of s -> w -> dest
+    (inf where w is s, dest, or does not route)."""
+    cols, vals, lo, ln, reach = flows
+    n = reach.shape[1]
+    # only s -> w and w -> dest can be on the path: price 2n pairs, not n^2.
+    # s -> w are pairs w * n + s (a stride), w -> dest are a contiguous run
+    row = slice(dest * n, dest * n + n)
+    cost = _cost(
+        cols,
+        vals,
+        np.concatenate((lo[g, s::n], lo[g, row])),
+        np.concatenate((ln[g, s::n], ln[g, row])),
+        price,
+    )
+    out = np.where(reach[g, s], cost[:n], np.inf)
+    into = np.where(reach[g, :, dest], cost[n:], np.inf)
+    two = out + into
+    two[[s, dest]] = np.inf
+    return out, into, two
+
+
 def closure_via(flows, g, price, s: int, dest: int, hops: int) -> tuple:
     """Waypoints of a cheapest s-t path of at most ``hops`` closure edges in
     failure group g, with closure edge uv costing sum(flow x price).
@@ -377,20 +405,7 @@ def closure_via(flows, g, price, s: int, dest: int, hops: int) -> tuple:
     if hops < 1 or s == dest:
         return ()
     if hops <= 2:
-        # only s -> w and w -> dest can be on the path: price 2n pairs, not n^2.
-        # s -> w are pairs w * n + s (a stride), w -> dest are a contiguous run
-        row = slice(dest * n, dest * n + n)
-        cost = _cost(
-            cols,
-            vals,
-            np.concatenate((lo[g, s::n], lo[g, row])),
-            np.concatenate((ln[g, s::n], ln[g, row])),
-            price,
-        )
-        out = np.where(reach[g, s], cost[:n], np.inf)
-        into = np.where(reach[g, :, dest], cost[n:], np.inf)
-        two = out + into
-        two[[s, dest]] = np.inf
+        out, _, two = two_hop(flows, g, price, s, dest)
         k = int(np.argmin(two))
         # fewer hops wins a tie
         return (k,) if hops == 2 and two[k] < out[dest] - 1e-9 else ()
@@ -438,6 +453,7 @@ def search(
     time_limit=TIME_LIMIT,
     log=True,
     max_path_length=MAX_PATH_LENGTH,
+    seed=0,
 ):
     slots = len(demands[0]["v"])
     n_arcs, n_dem = len(links), len(demands)
@@ -562,70 +578,6 @@ def search(
     def better(g: float, s: float, g0: float, s0: float) -> bool:
         return g < g0 - EPS or (g <= g0 + EPS and s < s0 * (1 - EPS))
 
-    def evaluate(d: int, via: tuple):
-        """Best feasible move of d onto via, for one slot or all slots at once."""
-        ot, oa, ov = entries_of(d)
-        nt, na, nv, ok = route(d, via)
-        cur = util[ot, oa]
-        bo = cur - ov
-        # max of each slot with d removed: hottest cached arc d is not on,
-        # or one of d's own arcs after removal
-        scratch[ot, oa] = ov
-        free = scratch[rows, top_i] == 0
-        has = free.any(1)
-        bmax = np.where(has, top_v[rows[:, 0], free.argmax(1)], -np.inf)
-        if K < n_arcs:
-            for t in np.flatnonzero(~has):
-                b = util[t].copy()
-                b[oa[ot == t]] -= ov[ot == t]
-                bmax[t] = b.max()
-        bn = util[nt, na] - scratch[nt, na]
-        scratch[ot, oa] = 0.0
-        np.maximum.at(bmax, ot, bo)
-        new = bn + nv
-        gm = bmax.copy()
-        # loads only grow on the route's arcs, so the rest keeps base's max
-        np.maximum.at(gm, nt, new)
-        sm = (
-            mass
-            - np.bincount(ot, pow16(cur) - pow16(bo), minlength=slots)
-            + np.bincount(nt, pow16(new) - pow16(bn), minlength=slots)
-        )
-        peak = top_v[:, 0]
-        g0, s0 = peak.max(), mass.sum()
-        # one slot changes, or every slot takes the same route
-        other = np.full(slots, -np.inf)
-        if slots > 1:
-            i = int(np.argmax(peak))
-            other[:] = peak[i]
-            other[i] = np.delete(peak, i).max()
-        G = np.append(np.maximum(gm, other), gm.max())
-        S = np.append(sm + (s0 - mass), sm.sum())
-        ok_any = np.append(ok, ok.all())
-        good = ok_any & ((G < g0 - EPS) | ((G <= g0 + EPS) & (S < s0 * (1 - EPS))))
-        best = None
-        old = routes[d]
-        s, e = src[d], dst[d]
-        for k in np.flatnonzero(good).tolist():
-            ts = [k] if k < slots else list(range(slots))
-            new_routes = list(old)
-            for t in ts:
-                new_routes[t] = via
-            # only the budget slots next to a changed route move
-            near = (k, k + 1) if k < slots else range(1, slots)
-            cost = {
-                t: spent[t]
-                - change(old[t - 1], old[t], s, e)
-                + change(new_routes[t - 1], new_routes[t], s, e)
-                for t in near
-                if t in spent
-            }
-            if any(cost[t] > budget[t] for t in cost):
-                continue
-            if best is None or better(G[k], S[k], best[0], best[1]):
-                best = (G[k], S[k], new_routes, ts, cost)
-        return None if best is None else (best, (nt, na, nv))
-
     def apply(d: int, best, new) -> None:
         _, _, new_routes, ts, cost = best
         nt, na, nv = new
@@ -676,54 +628,253 @@ def search(
             ds, vs = ds[sel], vs[sel]
         return ds[np.lexsort((ds, -vs))].tolist()
 
-    def via_for(d: int, t: int) -> tuple:
-        """Closure path of d at slot t, priced with d's own load removed."""
+    def evaluate_many(d: int, cands: list[tuple]):
+        """Best feasible move of d onto any of cands, for one slot or all slots
+        at once, as ((G, S, new_routes, ts, cost), (slot, arc, value))."""
+        C = len(cands)
+        # segments of every candidate, candidate-major
+        if len({len(via) for via in cands}) == 1:
+            hop = np.empty((C, len(cands[0]) + 2), np.int64)
+            hop[:, 0], hop[:, -1] = src[d], dst[d]
+            hop[:, 1:-1] = np.array(cands, np.int64).reshape(C, -1)
+            seg_a, seg_b = hop[:, :-1].ravel(), hop[:, 1:].ravel()
+            seg_c = np.repeat(np.arange(C), hop.shape[1] - 1)
+        else:
+            hops_ = [(int(src[d]), *via, int(dst[d])) for via in cands]
+            seg_c = np.repeat(np.arange(C), [len(h) - 1 for h in hops_])
+            seg_a = np.array([x for h in hops_ for x in h[:-1]])
+            seg_b = np.array([x for h in hops_ for x in h[1:]])
+        S_ = seg_c.size
+        first = np.searchsorted(seg_c, np.arange(C))
+        ok = np.logical_and.reduceat(reach[grp[:, None], seg_a, seg_b], first, axis=1).T
+        owner, c, v = gather(np.repeat(grp, S_), np.tile(seg_b * n + seg_a, slots))
+        t, j = np.divmod(owner, S_)
+        # segments of one route can share arcs: csr sums duplicate (row, arc)
+        # entries, row = candidate * slots + slot
+        M = sp.csr_matrix(
+            (v * vol[d, t], (seg_c[j] * slots + t, c)), shape=(C * slots, n_arcs)
+        )
+        M.sum_duplicates()
+        row = np.repeat(np.arange(C * slots), np.diff(M.indptr))
+        keep = M.data > 0
+        row, c, v = row[keep], M.indices[keep], M.data[keep]
+        k, t = np.divmod(row, slots)
+
+        ot, oa, ov = entries_of(d)
+        cur = util[ot, oa]
+        bo = cur - ov
+        scratch[ot, oa] = ov
+        free = scratch[rows, top_i] == 0
+        has = free.any(1)
+        bmax = np.where(has, top_v[rows[:, 0], free.argmax(1)], -np.inf)
+        if K < n_arcs:
+            for tt in np.flatnonzero(~has):
+                b = util[tt].copy()
+                b[oa[ot == tt]] -= ov[ot == tt]
+                bmax[tt] = b.max()
+        bn = util[t, c] - scratch[t, c]
+        scratch[ot, oa] = 0.0
+        np.maximum.at(bmax, ot, bo)
+        new = bn + v
+        # rows come sorted out of csr, so each row's entries are one run
+        gm = np.tile(bmax, C)
+        if row.size:
+            starts = np.flatnonzero(np.r_[True, row[1:] != row[:-1]])
+            r = row[starts]
+            gm[r] = np.maximum(gm[r], np.maximum.reduceat(new, starts))
+        gm = gm.reshape(C, slots)
+        sm = np.tile(mass - np.bincount(ot, pow16(cur) - pow16(bo), minlength=slots), C)
+        sm += np.bincount(row, pow16(new) - pow16(bn), minlength=C * slots)
+        sm = sm.reshape(C, slots)
+        peak = top_v[:, 0]
+        g0, s0 = peak.max(), mass.sum()
+        other = np.full(slots, -np.inf)
+        if slots > 1:
+            i = int(np.argmax(peak))
+            other[:] = peak[i]
+            other[i] = np.delete(peak, i).max()
+        # column slots is "every slot takes the route"
+        G = np.concatenate((np.maximum(gm, other), gm.max(1, keepdims=True)), 1)
+        S = np.concatenate((sm + (s0 - mass), sm.sum(1, keepdims=True)), 1)
+        okk = np.concatenate((ok, ok.all(1, keepdims=True)), 1)
+        good = okk & ((G < g0 - EPS) | ((G <= g0 + EPS) & (S < s0 * (1 - EPS))))
+        idx = np.flatnonzero(good)
+        old = routes[d]
+        s, e = src[d], dst[d]
+        # best score first; the first one inside the budget wins
+        for f in idx[np.lexsort((S.ravel()[idx], G.ravel()[idx]))].tolist():
+            kk, col = divmod(f, slots + 1)
+            ts = [col] if col < slots else list(range(slots))
+            new_routes = list(old)
+            for tt in ts:
+                new_routes[tt] = cands[kk]
+            near = (col, col + 1) if col < slots else range(1, slots)
+            cost = {
+                tt: spent[tt]
+                - change(old[tt - 1], old[tt], s, e)
+                + change(new_routes[tt - 1], new_routes[tt], s, e)
+                for tt in near
+                if tt in spent
+            }
+            if any(cost[tt] > budget[tt] for tt in cost):
+                continue
+            m = k == kk
+            return (G[kk, col], S[kk, col], new_routes, ts, cost), (t[m], c[m], v[m])
+        return None
+
+    def best_move(d: int, t: int):
+        """Best improving move of d, like ls: the direct route and every
+        single waypoint, scored together. If none improves, two-waypoint
+        routes from the PAIR_FIRST best priced first waypoints, then the
+        multi-hop closure path, which prices all n^2 pairs and so comes last.
+        Prices are taken at slot t with d's own load removed."""
         et, ea, ev = entries_of(d)
         m = et == t
         pr = price[t].copy()
         pr[ea[m]] = _price(util[t, ea[m]] - ev[m])
-        return closure_via(flows, grp[t], pr, int(src[d]), int(dst[d]), hops)
+        s, e = int(src[d]), int(dst[d])
+        g = grp[t]
+        if hops < 2:
+            return evaluate_many(d, [()])
+        out, into, two = two_hop(flows, g, pr, s, e)
+        order = np.argsort(two, kind="stable")[: int(np.isfinite(two).sum())]
+        move = evaluate_many(d, [()] + [(int(w),) for w in order])
+        if move is not None or hops < 3:
+            return move
+        # a -> b are pairs b * n + a, a stride
+        pairs = []
+        for a in order[:PAIR_FIRST].tolist():
+            ab = _cost(cols, vals, lo[g, a::n], ln[g, a::n], pr)
+            c = np.where(reach[g, a], out[a] + ab + into, np.inf)
+            c[[s, e, a]] = np.inf
+            pairs += [(a, int(x)) for x in np.flatnonzero(np.isfinite(c))]
+        move = evaluate_many(d, pairs) if pairs else None
+        if move is not None:
+            return move
+        return evaluate_many(d, [closure_via(flows, g, pr, s, e, hops)])
+
+    def force(d: int, via: tuple, ts: list[int], within_budget: bool) -> bool:
+        """Put d on via in slots ts whatever the score. Nothing changes, and
+        False comes back, when via does not route or breaks the budget."""
+        nt, na, nv, ok = route(d, via)
+        if not ok[ts].all():
+            return False
+        old = routes[d]
+        new_routes = list(old)
+        for t in ts:
+            new_routes[t] = via
+        s, e = src[d], dst[d]
+        cost = {
+            t: spent[t]
+            - change(old[t - 1], old[t], s, e)
+            + change(new_routes[t - 1], new_routes[t], s, e)
+            for t in spent
+        }
+        if within_budget and any(cost[t] > budget[t] for t in cost):
+            return False
+        apply(d, (None, None, new_routes, ts, cost), (nt, na, nv))
+        return True
+
+    def restore(saved: list[list[tuple]]) -> None:
+        """Move every demand back onto its saved routes. Each step may pass
+        over the budget, the end state is the saved one, which fits."""
+        for d in range(n_dem):
+            if routes[d] == saved[d]:
+                continue
+            by_via: dict[tuple, list[int]] = {}
+            for t in range(slots):
+                if routes[d][t] != saved[d][t]:
+                    by_via.setdefault(saved[d][t], []).append(t)
+            for via, ts in by_via.items():
+                assert force(d, via, ts, within_budget=False)
+
+    def key() -> np.ndarray:
+        """Every (slot, arc) load, worst first: the order the challenge ranks."""
+        return -np.sort(-util.ravel())
+
+    def lex_less(a: np.ndarray, b: np.ndarray) -> bool:
+        diff = np.flatnonzero(np.abs(a - b) > EPS)
+        return diff.size > 0 and a[diff[0]] < b[diff[0]]
+
+    def kick(size: int) -> None:
+        """Send `size` random demands of the 3 hottest arcs to a random single
+        waypoint in every slot, worse or not."""
+        pool = list(
+            {d for f in hot_arcs()[:3] for d in hot_demands(*divmod(f, n_arcs))}
+        )
+        if not pool or hops < 2:
+            return
+        for d in rng.choice(pool, min(size, len(pool)), replace=False).tolist():
+            for w in rng.permutation(n)[:8].tolist():
+                if w not in (src[d], dst[d]) and force(
+                    d, (w,), list(range(slots)), True
+                ):
+                    break
+
+    def out_of_time() -> bool:
+        return time.perf_counter() - started >= time_limit
+
+    def descend() -> int:
+        """Improving moves until none is left or time runs out."""
+        moves = 0
+        # per demand, like ls: every single waypoint is scored in every slot, so
+        # a demand that failed from one hot slot fails from the others too
+        skip: set[int] = set()
+        cleared = False
+        while not out_of_time():
+            moved = False
+            for f in hot_arcs():
+                t, a = divmod(f, n_arcs)
+                for d in hot_demands(t, a):
+                    if out_of_time():
+                        break
+                    if d in skip:
+                        continue
+                    move = best_move(d, t)
+                    if move is None:
+                        skip.add(d)
+                        continue
+                    apply(d, *move)
+                    moves += 1
+                    moved = True
+                    break
+                if moved or out_of_time():
+                    break
+            if moved:
+                cleared = False
+                continue
+            # don't-look bits: retry skipped demands once before stopping
+            if cleared:
+                break
+            skip.clear()
+            cleared = True
+        return moves
 
     routes: list[list[tuple]] = [[() for _ in range(slots)] for _ in range(n_dem)]
     spent = {t: 0 for t in range(1, slots)}
+    rng = np.random.default_rng(seed)
     started = time.perf_counter()
     first = top_v[:, 0].copy()
-    moves = 0
-    skip: set[tuple[int, int]] = set()
-    cleared = False
-    while time.perf_counter() - started < time_limit:
-        moved = False
-        for f in hot_arcs():
-            t, a = divmod(f, n_arcs)
-            for d in hot_demands(t, a):
-                if time.perf_counter() - started >= time_limit:
-                    break
-                if (d, t) in skip:
-                    continue
-                via = via_for(d, t)
-                move = None if via == routes[d][t] else evaluate(d, via)
-                if move is None:
-                    skip.add((d, t))
-                    continue
-                apply(d, *move)
-                moves += 1
-                moved = True
-                break
-            if moved or time.perf_counter() - started >= time_limit:
-                break
-        if moved:
-            cleared = False
-            continue
-        # don't-look bits: retry skipped demands once before stopping
-        if cleared:
-            break
-        skip.clear()
-        cleared = True
+    # iterated local search: descend, keep the best local optimum by the full
+    # worst-first load vector, then restart from it after a random kick
+    moves = descend()
+    best_key, best_routes = key(), [list(r) for r in routes]
+    rounds = wins = 0
+    while not out_of_time():
+        restore(best_routes)
+        kick(int(rng.integers(1, KICK + 1)))
+        moves += descend()
+        rounds += 1
+        now = key()
+        if lex_less(now, best_key):
+            best_key, best_routes = now, [list(r) for r in routes]
+            wins += 1
+    restore(best_routes)
     if log:
         print(
-            f"  {moves} moves, mlu {np.round(first, 4).tolist()} -> "
-            f"{np.round(util.max(1), 4).tolist()}, spent {spent}, "
-            f"setup {setup:.1f}s, search {time.perf_counter() - started:.1f}s",
+            f"  {moves} moves, {rounds} kicks ({wins} improved), mlu "
+            f"{np.round(first, 4).tolist()} -> {np.round(util.max(1), 4).tolist()}, "
+            f"spent {spent}, setup {setup:.1f}s, search {time.perf_counter() - started:.1f}s",
             flush=True,
         )
     return routes, util, spent

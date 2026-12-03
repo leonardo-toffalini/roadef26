@@ -62,8 +62,10 @@ def unit_flows(n: int, links: list[dict], down: set[int]):
     reach = np.isfinite(dist)
     # on[e, v]: alive arc e lies on a shortest path to v
     a, b = dist[fr[alive]], dist[to[alive]]
-    # summed metrics miss equality by a few ulps on longer paths
-    tol = 1e-8 * np.maximum(1.0, a)
+    # summed metrics miss equality by a few ulps on longer paths. Keep it far below
+    # the smallest metric: 1e-8 reached 9 on setX-05 (metrics 1..2e8), so short
+    # arcs both ways passed as shortest-path arcs and ECMP looped forever.
+    tol = 1e-12 * np.maximum(1.0, a)
     with np.errstate(invalid="ignore"):
         on = np.isfinite(b) & (np.abs(a - met[alive, None] - b) <= tol)
     deg = np.zeros((n, n))

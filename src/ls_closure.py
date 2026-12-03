@@ -38,7 +38,7 @@ INSTANCES_B = [f"setB/setB-{i:02d}" for i in range(1, 13)]
 INSTANCES_C = [
     f"setC/setC-{i:02d}" for i in range(1, 12)
 ]  # C-12 consumes all the 16 GB of RAM crashing my machine
-INSTANCES_X = [f"setX/setX-{i:02d}" for i in range(1, 5)]
+INSTANCES_X = [f"setX/setX-{i:02d}" for i in range(1, 13)]
 
 # INSTANCES = INSTANCES_A + INSTANCES_B  # + INSTANCES_C + INSTANCES_X
 INSTANCES = INSTANCES_A
