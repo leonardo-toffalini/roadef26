@@ -30,13 +30,13 @@ An entry already at its bound cannot improve, so the search treats it as *settle
 
 = Descent with single-demand moves
 
-The descent walks the entries worst-first from the frontier. For an entry $(tau_0, a_0)$ it tries to re-route one of the demands that load it, so that the demand's load on $(tau_0, a_0)$ drops and the whole vector becomes lexicographically smaller. A new route is applied either in all slots, which costs no budget, or in slot $tau_0$ only, which splits the demand across slots and costs budget (checked). Candidate routes are tried from cheap to expensive:
+The descent walks the entries worst-first from the frontier. For an entry $(tau_0, a_0)$ it tries to re-route one of the demands that load it, so that the demand's load on $(tau_0, a_0)$ drops and the whole vector becomes lexicographically smaller. A new route is applied either in all slots, which costs no budget, or in slot $tau_0$ only, which costs budget and is allowed only if enough is left. We call a demand *split* if it does not use the same route in every slot. The split is over time: within one slot a demand always has a single waypoint list. A split demand pays budget at every transition where its route changes, while a demand that is not split pays nothing. Candidate routes are tried from cheap to expensive:
 
 + the direct route and every route with one waypoint;
 + routes with two waypoints, built on the four single waypoints that load $a_0$ least;
 + if no demand on the entry has an improving move, a *route generator* (below) for the few largest demands on the entry.
 
-The best improving move of the first demand that has one is applied, the entries are re-sorted, and the walk restarts. The descent ends at a local optimum: no entry among the first few dozen unsettled ones has an improving move.
+The best improving move of the first demand that has one is applied, the entries are re-sorted, and the walk restarts. The descent ends at a local optimum: no entry among the first 400 unsettled ones has an improving move.
 
 *The route generator.* It searches routes with up to $S$ segments that the scan cannot reach. Consider the graph on the nodes with an edge $x -> y$ whenever $y$ is reachable from $x$ in slot $tau_0$; each edge is one segment and a route is a path of at most $S$ edges from $s$ to $t$. Let $b_a$ be the *background* utilization of arc $a$ in slot $tau_0$, that is $u_(tau_0,a)$ with the demand's current route removed, and let $h_1, dots, h_5$ be the five hottest arcs below $a_0$. The length of an edge is the vector
 $
@@ -52,19 +52,46 @@ Paths are found by a hop-layered Bellman–Ford: layer $h$ holds, for each node,
 
 = Joint moves by integer programming
 
-Sometimes an entry can only improve if several demands move together. For a stuck entry near the frontier a mixed integer program (solved by CPLEX) re-routes about 60 demands at once: those on the entry and on its neighbours in the worst-first order, plus some that hold budget. Each demand gets a menu: the direct route and every one-waypoint route, in all slots or in a single hot slot, or one of its current routes in every slot. A binary variable picks at most one menu item per demand; loads and budget use are linear in these choices.
+Sometimes an entry can only improve if several demands move together. For a stuck entry near the frontier, a mixed integer program (solved by CPLEX) re-routes about 60 demands at once: those on the entry and on its neighbours in the worst-first order. Each of them gets a list of options: the direct route and every one-waypoint route, in all slots or in a single slot where the demand is on one of these entries. A demand that is currently split across slots may also take one of its current routes in every slot, and up to 20 further split demands get only this last kind of option, so that they can give budget back.
 
-The lexicographic improvement is written as linear constraints around the target's 6-decimal level $g_0$: entries above $g_0$ may not climb to a higher level, entries below $g_0$ must stay below it, and fewer entries than now may remain at $g_0$ (a binary per entry marks those that do). Together these force a lex-smaller vector. If the MIP finds no solution, the entry is marked *proven stuck* and treated as settled until its load changes. The proof holds only for the demands and menus the model contained, which the last phase exploits.
+Every option $j$ has effects that are known in advance: it changes the utilization of entry $k = (tau, a)$ by $Delta_(k j)$, and the budget used at the transition into slot $tau$ by $beta_(tau j)$. The binary variable $x_j$ says whether option $j$ is applied; a demand with no option applied keeps its current routes. Since loads add up, the new utilization of entry $k$ is linear in $x$:
+$
+  u'_k = u_k + sum_j Delta_(k j) x_j .
+$
+Let $epsilon = 10^(-6)$, let the *level* $g_k$ of an entry be $u_k$ truncated to 6 decimals, and let $g_0$ be the level of the target entry. A second binary variable $y_k$, one for each entry at level $g_0$ that some option touches, says whether that entry is allowed to stay at this level. With $Y$ the number of such entries, $R_tau$ the budget currently used and $B_tau$ the budget limit, the model is
+$
+  min quad & sum_k y_k + 0.001 sum_j x_j \
+  "s.t." quad & sum_(j in "options"(d)) x_j <= 1 && quad "for each demand" d \
+  & R_tau + sum_j beta_(tau j) x_j <= B_tau && quad "for each transition" tau \
+  & u'_k < g_k + epsilon && quad "if" g_k > g_0 "(does not go up a level)" \
+  & u'_k < g_0 && quad "if" g_k < g_0 "(stays below the target)" \
+  & u'_k < g_0 + epsilon thin y_k && quad "if" g_k = g_0 \
+  & sum_(k : g_k = g_0) y_k <= Y - 1, && quad x, y "binary."
+$
+The strict inequalities are implemented with a small margin. Any feasible solution is a lexicographic improvement: nothing above $g_0$ gets worse, nothing from below climbs to $g_0$, and at least one entry drops out of level $g_0$. The objective only chooses among the improvements: it clears as many entries from level $g_0$ as possible, with a small penalty that favours moving few demands. As a safeguard, the result is still checked with the exact comparison before it is kept.
+
+If no improving solution is found, the entry is marked *stuck* and treated as settled until its load changes or a budget reset (next section) clears the mark. This is a heuristic decision, not a proof of optimality: the model contains only some of the demands and routes, and CPLEX stops after 10 seconds, so the mark may also mean that it ran out of time.
 
 = Escaping local optima
 
 At a local optimum the solution is perturbed and the descent runs again (iterated local search):
 
-- *Kick:* a few demands on the hottest unsettled entries get random routes with one or two random waypoints, ignoring the objective.
-- *Budget reset:* every fifth perturbation, the first included, every split demand is instead put back on a single route in all slots. Splits made early for minor entries hold budget that a top entry may need later, and no single move gives it back.
+- *Kick:* five demands get random routes, ignoring the objective. Each one is found by picking a random entry $(tau, a)$ among the 30 hottest from the frontier on, then a random demand that loads arc $a$ in slot $tau$. Its new route has one or two random waypoints. If this route is valid in every slot, the demand takes it in all slots, which costs no budget. Otherwise (a link that is down in some slot makes it impossible there) the demand takes it only in slot $tau$, provided it is valid there and the budget allows it; if not, the draw is repeated.
+- *Budget reset:* every fifth perturbation, the first included, replaces the kick by undoing the splits. Each split demand is put on one route in all slots: among its current routes that are valid in every slot, the one it uses in the most slots. For example, a demand that uses route $P$ everywhere except for $Q$ in slot 24 pays for the switch to $Q$ and for the switch back; after the reset it uses $P$ everywhere and both payments are freed. A demand with no such route stays split.
+
+  The reset helps because the descent may spend budget early on splits that only improve minor entries, and a top entry may need that budget later. No single move can give it back: undoing a split makes the minor entry worse without yet helping the top one, so the move is rejected. The reset undoes all splits at once, and the next descent, which starts from the worst entries, gives them the first claim on the freed budget. The stuck marks are cleared too, since an entry may have been stuck only for lack of budget.
 
 The new local optimum is accepted if it is no worse than the current one, or no worse than the current one of ten perturbations ago (*late acceptance*); otherwise the search returns to the current solution. This lets the search pass through slightly worse optima for a while. The best solution seen is kept separately.
 
 = Large neighborhood search
 
-For the last 30% of the time the search returns to the best solution and runs a *large neighborhood search*: it cycles over the top entries that are still above their lower bound, frees a set of demands (the 20 largest on the entry and a random sample from the entries around it), and lets the MIP re-route them jointly. Because the sample is random, a later call can find a move where an earlier one proved the entry stuck for a different set of demands. Each success is followed by a short descent to repair the area around the move.
+The last 30% of the time is spent on a *large neighborhood search* (LNS), which starts from the best solution found so far. It uses the same MIP as the joint moves: each call targets a single bad entry and re-routes about 60 demands to bring it down, while all other demands stay fixed. The loop is:
+
++ take the next target, one of the worst entries that is marked stuck but still above its lower bound;
++ choose about 60 demands: the largest ones on the target and a partly random set of others that may have to move too;
++ solve the MIP for these demands;
++ if it finds an improvement, keep it and run a short descent to repair the area around the move. Either way, go on to the next target, and start over after the last one until time runs out.
+
+The main difference from the joint moves is how the demands are chosen. There the choice is deterministic, so after a failure, calling the MIP again on the same solution would pose the same problem again. Here each visit to an entry tries a different combination, and one of them may work where the earlier ones did not. There are no kicks in this phase and a worse solution is never accepted, so the best solution can only improve.
+
+*Choosing the demands.* The set starts with the 20 largest demands on the target. Next come demands on *blocking* entries. These are the entries that would rise to the target's level or above if one of the target's five largest demands were moved away through a single waypoint, so their demands are the ones that have to make room. Blocking entries are drawn at random, favouring those that block more often. Any places left are filled with random demands from the entries around the target.
