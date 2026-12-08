@@ -61,61 +61,63 @@ $
 
 An entry already at its bound cannot improve, so the search treats it as
 *settled* and skips it. The first unsettled entry in worst-first order is the
-*frontier*; the search effort is spent from there on.
+*frontier*, the search effort is spent from there on.
 
 = Descent with single-demand moves
 
 The descent walks the entries worst-first from the frontier. For an entry
 $(tau_0, a_0)$ it tries to re-route one of the demands that load it, so that
-the demand's load on $(tau_0, a_0)$ drops and the whole vector becomes
-lexicographically smaller. A new route is applied either in all slots, which
-costs no budget, or in slot $tau_0$ only, which costs budget and is allowed
-only if enough is left. We call a demand *split* if it does not use the same
-route in every slot. The split is over time: within one slot a demand always
-has a single waypoint list. A split demand pays budget at every transition
-where its route changes, while a demand that is not split pays nothing. The
-candidate routes that are tried are the following (from cheap to expensive):
+the demand's load on $(tau_0, a_0)$ drops and the whole utilization vector
+becomes lexicographically smaller. A new route is applied either in all slots,
+which costs no budget, or in slot $tau_0$ only, which costs budget and is
+allowed only if enough is left. We call a demand *split* if it does not use the
+same route in every slot. The split is over time: within one slot a demand
+always has a single waypoint list. A split demand pays budget at every
+transition where its route changes, while a demand that is not split pays
+nothing. The candidate routes that are tried are the following (from cheap to
+expensive):
 
 + the direct route and every route with exactly one waypoint ($O(n)$ routes)
-+ routes with two waypoints, where the first waypoint is one of the $k$ best
-  single waypoints ($O(n k)$ routes)
-+ if no demand on the entry has an improving move, a *route generator* (below)
-  for the few largest demands on the entry.
++ routes with two waypoints, where the first waypoint is one of the $k$ ($k=4$)
+  best single waypoints ($O(n k)$ routes)
++ if no demand on the entry has an improving move, a *route generator* (see
+  below) for the few largest demands on the entry.
 
 The best improving move of the first demand that has one is applied, the
 entries are re-sorted, and the walk restarts. The descent ends at a local
-optimum: no entry among the first 400 unsettled ones has an improving move.
+optimum, which is heuristically defined as no entry among the first 400
+unsettled ones having an improving move.
 
 *The route generator.* It searches routes with up to $S$ segments that the scan
-cannot reach. Consider the graph on the nodes with an edge $x -> y$ whenever
-$y$ is reachable from $x$ in slot $tau_0$; each edge is one segment and a route
-is a path of at most $S$ edges from $s$ to $t$. Let $b_a$ be the *background*
-utilization of arc $a$ in slot $tau_0$, that is $u_(tau_0,a)$ with the demand's
-current route removed, and let $h_1, dots, h_5$ be the five hottest arcs below
-$a_0$. The length of an edge is the vector $ ell(x, y) = (phi_(x y)(a_0), thin
-phi_(x y)(h_1), thin dots, thin phi_(x y)(h_5), thin sum_a 16 thin b_a^(15)
-thin phi_(x y)(a)), $ and lengths add along a path and are compared
-lexicographically. The first component is the load the segment puts on the
-target arc, the next five the load on the arcs most likely to rise above it.
-The last orders everything else. It is a linear surrogate for the lexicographic
-order: minimizing $sum_a u_a^p$ for large $p$ behaves like lex-minimization,
-because the largest entries dominate. The exact change that a load $phi$ causes
-on an arc, $ (b + phi)^(16) - b^(16) = 16 thin b^(15) phi + binom(16, 2) b^(14)
-phi^2 + dots , $ is not additive over segments, but its linear part is: with
-$b$ fixed, $16 thin b^(15)$ is a constant price per unit of load on that arc,
-and it grows steeply with how hot the arc already is. Edges that alone would
-lift some arc to the target's level ($b_a + v thin phi_(x y)(a) >=
-u_(tau_0,a_0)$) are removed, since no route using them can be improving.
+cannot reach. Let $G'_tau$ be the transitive closure of $G_tau$. A routing in
+$G_tau$ is a path in $G'_tau$, hence we need only find up to $S$ long paths in
+the closure.
 
-Paths are found by a hop-layered Bellman–Ford: layer $h$ holds, for each node,
-the best walks from $s$ with exactly $h$ edges, and layer $h + 1$ is built only
-by extending layer $h$ by one edge. Keeping layers apart enforces the segment
-limit, which a single-label Dijkstra cannot do: a cheaper path to a node may
-use too many edges to continue, while a costlier one with fewer edges would
-still reach $t$. Each node keeps its 3 best labels per layer, which gives the
-exact 3 best walks per node and layer. The labels that reach $t$ in all layers
-are merged and the 8 shortest become candidate routes, each then judged by the
-exact lexicographic comparison.
+Let $b_a$ be the *background* utilization of arc $a$ in slot $tau_0$, that is
+$u_(tau_0,a)$ with the demand's current route removed, and let $h_1, dots, h_5$
+be the five hottest arcs below $a_0$. The length of an edge is the vector $
+ell(x, y) = (phi_(x y)(a_0), thin phi_(x y)(h_1), thin dots, thin phi_(x
+y)(h_5), thin sum_a 16 thin b_a^(15) thin phi_(x y)(a)), $ and lengths add
+along a path and are compared lexicographically. The first component is the
+load the segment puts on the target arc, the next five the load on the arcs
+most likely to rise above it. The last orders everything else. It is a linear
+surrogate for the lexicographic order: minimizing $sum_a u_a^p$ for large $p$
+behaves like lex-minimization, because the largest entries dominate. The exact
+change that a load $phi$ causes on an arc, $ (b + phi)^(16) - b^(16) = 16 thin
+b^(15) phi + binom(16, 2) b^(14) phi^2 + dots , $ is not additive over
+segments, but its linear part is: with $b$ fixed, $16 thin b^(15)$ is a
+constant price per unit of load on that arc, and it grows steeply with how hot
+the arc already is. Edges that alone would lift some arc to the target's level
+($b_a + v thin phi_(x y)(a) >= u_(tau_0,a_0)$) are removed, since no route
+using them can be improving.
+
+Paths are found by a modified Bellman–Ford: layer $h$ holds, for each node, the
+best walks from $s$ with exactly $h$ edges, and layer $h + 1$ is built only by
+extending layer $h$ by one edge. Keeping layers apart enforces the segment
+limit. Each node keeps its 3 best labels per layer, which gives the exact 3
+best walks per node and layer. The labels that reach $t$ in all layers are
+merged and up to 8 of the shortests become candidate routes, each then is
+judged by the exact lexicographic comparison.
 
 = Joint moves by integer programming
 
