@@ -30,3 +30,5 @@ checker/bin
 /out/
 /lex/out*/
 !/lex/out_fair/
+reports
+research_notes
