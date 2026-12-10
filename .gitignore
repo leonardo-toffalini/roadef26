@@ -19,3 +19,14 @@ checker/bin
 
 # Published result CSVs downloaded by src/vs_best.py
 /results
+/sol
+/lex/lex
+
+# Logs
+*.log
+/lex/logs/
+
+# Solver outputs (already-tracked files stay tracked; only lex/out_fair is committed going forward)
+/out/
+/lex/out*/
+!/lex/out_fair/
